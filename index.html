@@ -36,12 +36,13 @@ button:focus-visible,.btn:focus-within{outline:3px solid #fff;outline-offset:3px
 #hint span{display:inline-block;background:rgba(12,74,62,.88);padding:10px 18px;border-radius:22px}
 #bar{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 20px);display:flex;gap:8px;justify-content:center}
 #bar button{padding:0 16px}#bar [aria-pressed=true]{background:var(--sun)}
+#cam{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 12px);display:flex;gap:8px}#cam button{padding:0 16px;min-width:56px}
 #back{position:absolute;left:12px;top:calc(env(safe-area-inset-top) + 12px)}
 </style>
 <section id="live" hidden><div id="stage"><canvas id="view"></canvas><canvas id="cover"></canvas><canvas id="girl"></canvas></div>
 <svg id="aim" viewBox="0 0 860 1700" fill="none" stroke="#fff4dd" stroke-width="16" stroke-linecap="round" stroke-dasharray="46 40" aria-hidden="true"><path d="M120 10H740Q850 10 850 120V1130Q850 1240 740 1250Q530 1260 530 1450V1690M330 1690V1450Q330 1260 120 1250Q10 1240 10 1130V120Q10 10 120 10"/></svg>
-<div id="hint" role="status"><span id="htext">Fit the head of the stick in the outline</span></div>
-<button id="back">Back</button>
+<div id="hint" role="status"><span id="htext"></span></div>
+<button id="back">Back</button><div id="cam"><button id="lens" hidden>Lens</button><button id="zoom" aria-label="Zoom">2x</button></div>
 <div id="bar"><button id="color" aria-pressed="true">Color</button><button id="off" aria-pressed="false">Step off</button><button id="snd" aria-pressed="true">Music</button></div></section>
 <video id="vid" playsinline muted hidden></video>
 <script src="dancer.js"></script><script src="vision.js"></script>
@@ -84,8 +85,9 @@ function layout(){if(!sw)return;const live=$('live'),w=live.clientWidth,h=live.c
     $('stage').style.transform=`translate(${w/2-c[0]*z*q}px,${h*.44-c[1]*z*q}px) scale(${q})`;return}
   $('stage').style.transform=`translate(${(w-view.width*k)/2}px,${(h-view.height*k)/2}px) scale(${k})`}
 addEventListener('resize',layout);
-function size(w,h,cap,work){sw=w;sh=h;const k=Math.min(1,cap/Math.max(w,h));view.width=Math.round(w*k);view.height=Math.round(h*k);const q=Math.min(1,work/Math.max(w,h));small=mk(Math.round(w*q),Math.round(h*q));sx=small.getContext('2d',{willReadFrequently:true});gray=new Float32Array(small.width*small.height);tracker.H=null;H=null;layout()}
-function grab(still){vc.drawImage(src,0,0,view.width,view.height);sx.drawImage(src,0,0,small.width,small.height);const w=small.width,h=small.height,d=sx.getImageData(0,0,w,h).data;
+let dz=2,cut=[0,0,1,1];
+function size(w,h,cap,work){sw=w;sh=h;const Z=mode==='camera'?dz:1;cut=[w*(1-1/Z)/2,h*(1-1/Z)/2,w/Z,h/Z];w/=Z;h/=Z;const k=Math.min(1,cap/Math.max(w,h));view.width=Math.round(w*k);view.height=Math.round(h*k);const q=Math.min(1,work/Math.max(w,h));small=mk(Math.round(w*q),Math.round(h*q));sx=small.getContext('2d',{willReadFrequently:true});gray=new Float32Array(small.width*small.height);tracker.H=null;H=null;layout()}
+function grab(still){vc.drawImage(src,...cut,0,0,view.width,view.height);sx.drawImage(src,...cut,0,0,small.width,small.height);const w=small.width,h=small.height,d=sx.getImageData(0,0,w,h).data;
   for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=d[j]*.3+d[j+1]*.59+d[j+2]*.11;tracker.setFrame(gray,w,h);
   let g=null;if(!still){const a=$('aim').getBoundingClientRect(),v=view.getBoundingClientRect(),z=w/v.width,pw=a.width*z;const s=pw/(858/500);g=[s,0,(a.left+a.width/2-v.left)*z,0,s,(a.top-v.top)*z+.62*pw*1.16,0,0,1]}
   const N=tracker.step(g,still);
@@ -98,7 +100,7 @@ function frame(now){if(!mode)return;requestAnimationFrame(frame);const dt=Math.m
   vis=Math.max(0,Math.min(1,vis+(on?dt*5:-dt*4)));if(!on&&vis===0){seen=0;H=mode==='photo'?H:null}
   const el=seen?(now-start0)/1000:0,amt=Math.min(1,Math.max(0,(el-.5)/1.4)),beat=Math.max(0,el-.5)*1000/BEAT;
   col+=(((wantCol||wantOff)&&el>4?1:0)-col)*Math.min(1,dt*3);step+=((wantOff&&el>4.4?1:0)-step)*Math.min(1,dt*5);
-  $('aim').style.opacity=mode==='photo'||vis>0?0:.85;$('hint').style.opacity=vis>0||(mode==='photo'&&H)?0:1;
+  $('aim').style.opacity=mode==='photo'||vis>0?0:.85;$('hint').style.opacity=$('hint').dataset.on?1:vis>0||(mode==='photo'&&H)?0:1;
   music(vis>.3&&el>.5,beat);
   cover.style.opacity=girl.style.opacity=vis;if(!H||!vis)return;
   const z=view.width/small.width;css(cover,H,0,0,.5,z);
@@ -124,11 +126,29 @@ function music(on,beat){if(!ax)return;const T=ax.currentTime,play=on&&wantSnd;ou
     for(const[p,v,up]of STR)if(p===q)(up?[...c].reverse():c).forEach((m,i)=>pluck(m,t+i*.014,v));for(const[p,a,m,d]of TUNE)if(p===b)steel(a-2,m,t,d*BEAT/1000+.25);next+=.5}}
 // ---------- getting a picture ----------
 const say=t=>{$('msg').textContent=t;$('msg').hidden=!t;$('lead').hidden=!!t},vid=$('vid');let url=null;
-function open(m){mode=m;$('home').hidden=true;$('live').hidden=false;$('hint').style.opacity=1;$('htext').textContent=m==='clip'?'Looking for the stick':'Fit the head of the stick in the outline';seen=vis=col=step=0;H=null;tracker.H=null;lastVid=-1;frame.on=false;lastT=performance.now();layout();requestAnimationFrame(frame)}
-function stop(){mode=null;sw=0;vid.pause();vid.srcObject?.getTracks().forEach(t=>t.stop());vid.srcObject=null;vid.removeAttribute('src');vid.loop=false;if(url)URL.revokeObjectURL(url);url=null;if(ax)out.gain.setTargetAtTime(0,ax.currentTime,.05);$('live').hidden=true;$('home').hidden=false;requestAnimationFrame(poster)}
+function open(m){mode=m;$('home').hidden=true;$('live').hidden=false;$('hint').style.opacity=1;$('htext').textContent=m==='clip'?'Looking for the stick':AIM;$('cam').hidden=m!=='camera';seen=vis=col=step=0;H=null;tracker.H=null;lastVid=-1;frame.on=false;lastT=performance.now();layout();requestAnimationFrame(frame)}
+function stop(){mode=null;clearTimeout(tell);delete $('hint').dataset.on;sw=0;vid.pause();vid.srcObject?.getTracks().forEach(t=>t.stop());vid.srcObject=null;vid.removeAttribute('src');vid.loop=false;if(url)URL.revokeObjectURL(url);url=null;if(ax)out.gain.setTargetAtTime(0,ax.currentTime,.05);$('live').hidden=true;$('home').hidden=false;requestAnimationFrame(poster)}
+// Phones hand a web page the plain main lens, which cannot focus close up. The combined cameras
+// ("Back Triple Camera", "Back Dual Wide Camera") change to the close-focusing lens by themselves.
+let backs=[],lens=null;const pref={get(){try{return localStorage.getItem('hula-lens')}catch(_){return null}},set(v){try{localStorage.setItem('hula-lens',v)}catch(_){}}};
+const halt=()=>{vid.srcObject?.getTracks().forEach(t=>t.stop());vid.srcObject=null};
+async function use(which){halt();const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...which,width:{ideal:1920},height:{ideal:1080}}});vid.srcObject=s;await vid.play();return s.getVideoTracks()[0]}
+async function tune(t){const c=t.getCapabilities?.()||{};
+  if(c.focusMode?.includes?.('continuous'))await t.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+  if(c.zoom&&/triple|dual wide/i.test(t.label)){const z=c.zoom.min<1?1:2;if(z<=c.zoom.max)await t.applyConstraints({advanced:[{zoom:z}]}).catch(()=>{})}} // start at the normal 1x view
+async function pick(d){try{await tune(await use({deviceId:{exact:d.deviceId}}));lens=d}catch(e){await tune(await use({facingMode:{ideal:'environment'}}));lens=null}}
+async function startCamera(){let t=await use({facingMode:{ideal:'environment'}});
+  const all=(await navigator.mediaDevices.enumerateDevices().catch(()=>[])).filter(d=>d.kind==='videoinput'&&d.label);
+  backs=all.filter(d=>/back|rear|environment/i.test(d.label));const rank=d=>/triple/i.test(d.label)?0:/dual wide/i.test(d.label)?1:/ultra/i.test(d.label)?2:3;backs.sort((a,b)=>rank(a)-rank(b));
+  $('lens').hidden=backs.length<2;const want=backs.find(d=>d.label===pref.get())||(backs[0]&&rank(backs[0])<2?backs[0]:null);
+  lens=backs.find(d=>d.label===t.label)||null;if(want&&want!==lens)await pick(want);else await tune(t)}
+let tell=0;const note=t=>{$('htext').textContent=t;$('hint').dataset.on=1;clearTimeout(tell);tell=setTimeout(()=>{delete $('hint').dataset.on;$('htext').textContent=AIM},2200)};
+const AIM='Fit the head of the stick in the outline. If it looks blurry, move back and zoom in.';
+$('lens').onclick=async()=>{const b=$('lens');b.disabled=true;const d=backs[(backs.indexOf(lens)+1)%backs.length];try{await pick(d);if(!mode)halt();else{sw=0;if(lens)pref.set(lens.label);note(lens?lens.label:'That lens would not start')}}catch(_){if(mode){stop();say('The camera stopped. Tap Start camera to try again.')}}b.disabled=false};
+$('zoom').onclick=()=>{const Z=[1,1.5,2,3];dz=Z[(Z.indexOf(dz)+1)%4];$('zoom').textContent=dz+'x';sw=0};
 $('go').onclick=async()=>{audio();say('');$('go').disabled=true;try{
-  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});vid.srcObject=s;await vid.play();src=vid;open('camera')}
-  catch(e){say(e.name==='NotFoundError'?'No camera found. Pick a photo or clip of the stick instead.':'The camera is not available here. Open this page in Safari or Chrome, or use a photo or clip of the stick.')}$('go').disabled=false};
+  await startCamera();src=vid;open('camera')}
+  catch(e){halt();say(e.name==='NotFoundError'?'No camera found. Pick a photo or clip of the stick instead.':'The camera is not available here. Open this page in Safari or Chrome, or use a photo or clip of the stick.')}$('go').disabled=false};
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;audio();say('');url=URL.createObjectURL(f);
   try{if(f.type.startsWith('video')){vid.src=url;vid.loop=true;await vid.play();src=vid;open('clip')}
   else{const i=new Image();i.src=url;await i.decode();src=i;mode='photo';size(i.naturalWidth,i.naturalHeight,1600,960);open('photo');if(!grab(true)){vc.drawImage(i,0,0,view.width,view.height);layout();$('htext').textContent='She is not in this photo. Try one closer up, with the whole head of the stick showing.'}else layout()}}
