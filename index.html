@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Hula Stick</title>
+<meta name="claude:search" content="A camera toy that recognizes a wooden swizzle stick engraved with a hula dancer and makes the engraving dance on it, in augmented reality. Point the camera at the stick, or pick a photo or clip; she wakes up as moving ink lines, blooms into color, can step off the wood, and dances to ukulele music. Bright tiki poster look in pink, yellow and palm green.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shrikhand&family=Figtree:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light;--pink:#e8375c;--sun:#ffc63a;--palm:#0c4a3e;--cream:#fff4dd}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--palm);color:var(--cream);font:500 17px/1.45 Figtree,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,.btn{font:700 16px/1 Figtree,system-ui,sans-serif;min-height:48px;padding:0 20px;border:0;border-radius:24px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;color:var(--palm);background:var(--cream);touch-action:manipulation}
+button:focus-visible,.btn:focus-within{outline:3px solid #fff;outline-offset:3px}
+</style></head><body>
+<style>
+#home{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--pink)}
+#home .art{flex:1;position:relative;overflow:hidden;min-height:0}
+#poster{position:absolute;inset:0;width:100%;height:100%}
+#home h1{position:absolute;left:20px;top:calc(env(safe-area-inset-top) + 16px);margin:0;font:400 clamp(40px,12.5vw,72px)/1 Shrikhand,Georgia,serif;color:var(--cream)}
+#home .foot{background:var(--palm);padding:20px 20px calc(env(safe-area-inset-bottom) + 20px);display:grid;gap:12px;justify-items:center;text-align:center}
+#home p{margin:0;max-width:34ch}
+#home .row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;width:100%;max-width:460px}
+#home .row>*{flex:1 1 150px}#go{background:var(--sun)}
+#msg{color:var(--sun);font-weight:700}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<main id="home"><div class="art"><canvas id="poster" role="img" aria-label="A hula dancer dancing on a wooden swizzle stick"></canvas><h1>Hula Stick</h1></div>
+<div class="foot"><p id="msg" role="status" hidden></p><p id="lead">Point the camera at the swizzle stick and she wakes up and dances.</p>
+<div class="row"><button id="go">Start camera</button><label class="btn">Use a photo or clip<input id="file" type="file" accept="image/*,video/*"></label></div></div></main>
+<style>
+#live{position:fixed;inset:0;background:#000;overflow:hidden}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+#stage canvas{position:absolute;left:0;top:0;transform-origin:0 0}
+#cover,#girl{will-change:transform,opacity;opacity:0;pointer-events:none}
+#aim{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(46vw,30vh);transition:opacity .3s;pointer-events:none;overflow:visible}
+#hint{position:absolute;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 92px);text-align:center;transition:opacity .3s;pointer-events:none}
+#hint span{display:inline-block;background:rgba(12,74,62,.88);padding:10px 18px;border-radius:22px}
+#bar{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 20px);display:flex;gap:8px;justify-content:center}
+#bar button{padding:0 16px}#bar [aria-pressed=true]{background:var(--sun)}
+#back{position:absolute;left:12px;top:calc(env(safe-area-inset-top) + 12px)}
+</style>
+<section id="live" hidden><div id="stage"><canvas id="view"></canvas><canvas id="cover"></canvas><canvas id="girl"></canvas></div>
+<svg id="aim" viewBox="0 0 860 1700" fill="none" stroke="#fff4dd" stroke-width="16" stroke-linecap="round" stroke-dasharray="46 40" aria-hidden="true"><path d="M120 10H740Q850 10 850 120V1130Q850 1240 740 1250Q530 1260 530 1450V1690M330 1690V1450Q330 1260 120 1250Q10 1240 10 1130V120Q10 10 120 10"/></svg>
+<div id="hint" role="status"><span id="htext">Fit the head of the stick in the outline</span></div>
+<button id="back">Back</button>
+<div id="bar"><button id="color" aria-pressed="true">Color</button><button id="off" aria-pressed="false">Step off</button><button id="snd" aria-pressed="true">Music</button></div></section>
+<video id="vid" playsinline muted hidden></video>
+<script src="dancer.js"></script><script src="vision.js"></script>
+<script>{
+const $=i=>document.getElementById(i),BEAT=600,W=640;
+// ---------- the drawing the tracker looks for ----------
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const art=mk(250,360),ac=art.getContext('2d',{willReadFrequently:true});ac.fillStyle='#fff';ac.fillRect(0,0,250,360);ac.scale(.25,.25);
+Dancer.draw(ac,Dancer.pose(0,0),{color:0,ink:'#000',k:14});
+const ad=ac.getImageData(0,0,250,360).data,A=new Float32Array(90000);for(let i=0;i<90000;i++)A[i]=ad[i*4];
+const tracker=new Vision.Tracker(A,250,360);
+// ---------- wood patch that hides the still engraving ----------
+const CW=500,CH=720,mask=mk(CW,CH);{const m=mask.getContext('2d');m.scale(.5,.5);
+  for(const[w,a]of[[92,.18],[80,.35],[68,.6],[56,1]]){m.globalAlpha=a;Dancer.draw(m,Dancer.pose(0,0),{color:0,ink:'#000',k:w});
+    if(a===1)for(const s of Dancer.S)if(s.lei){m.lineWidth=60;Dancer.path(m,s.p,true);m.stroke();m.fill()}if(a===1){m.beginPath();m.ellipse(510,365,85,60,0,0,7);m.fill()}}}
+const grain=mk(CW,CH);{const g=grain.getContext('2d'),d=g.createImageData(CW,CH);let s=7;const r=()=>(s=s*16807%2147483647)/2147483647;const col=Array.from({length:CW},r);
+  for(let y=0;y<CH;y++)for(let x=0;x<CW;x++){const i=(y*CW+x)*4,v=(r()*.6+col[x]*.4)<.5?0:255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=9}g.putImageData(d,0,0)}
+const md=mask.getContext('2d').getImageData(0,0,CW,CH).data,pts=[];
+for(let y=110;y<1290;y+=34)for(let x=112;x<900;x+=34)if(md[((y>>1)*CW+(x>>1))*4+3]<20){const X=(x-500)/500,Y=(y-700)/500;pts.push([X,Y,[1,X,Y,X*X,X*Y,Y*Y]])}
+const solve=(M,b)=>{const n=6,a=M.map((r,i)=>[...r,b[i]]);for(let i=0;i<n;i++){const p=a[i][i]||1e-9;for(let j=0;j<n;j++)if(j!==i){const f=a[j][i]/p;for(let k=i;k<=n;k++)a[j][k]-=f*a[i][k]}}return a.map((r,i)=>r[6]/(r[i]||1e-9))};
+const lo=mk(20,29),lc=lo.getContext('2d'),li=lc.createImageData(20,29);let tone=[190,160,130];
+const cover=$('cover');cover.width=CW;cover.height=CH;const cc=cover.getContext('2d');
+function wood(rgb,w,h,H){
+  const M=Array.from({length:6},()=>new Float64Array(6)),b=[0,1,2].map(()=>new Float64Array(6)),got=[];
+  for(const[X,Y,B]of pts){const[x,y]=Vision.app(H,X,Y);if(!(x>=0&&y>=0&&x<w&&y<h))continue;const i=((y|0)*w+(x|0))*4;got.push([B,rgb[i],rgb[i+1],rgb[i+2]])}
+  if(got.length<60)return;const med=got.map(g=>g[2]).sort((a,b)=>a-b)[got.length>>1];
+  for(const g of got){if(Math.abs(g[2]-med)>med*.45)continue;const B=g[0];for(let i=0;i<6;i++){for(let j=0;j<6;j++)M[i][j]+=B[i]*B[j];for(let k=0;k<3;k++)b[k][i]+=B[i]*g[k+1]}}
+  for(let i=0;i<6;i++)M[i][i]+=.05;const q=b.map(v=>solve(M,v));tone=q.map(v=>v[0]);
+  for(let y=0;y<29;y++)for(let x=0;x<20;x++){const X=((x+.5)*50-500)/500,Y=((y+.5)*1440/29-700)/500,B=[1,X,Y,X*X,X*Y,Y*Y],i=(y*20+x)*4;for(let k=0;k<3;k++){let v=0;for(let j=0;j<6;j++)v+=B[j]*q[k][j];li.data[i+k]=v}li.data[i+3]=255}
+  lc.putImageData(li,0,0);cc.globalCompositeOperation='source-over';cc.clearRect(0,0,CW,CH);cc.imageSmoothingEnabled=true;cc.drawImage(lo,0,0,CW,CH);cc.drawImage(grain,0,0);cc.globalCompositeOperation='destination-in';cc.drawImage(mask,0,0)}
+// ---------- drawing on the live picture ----------
+const girl=$('girl'),GX=-320,GY=-160,GS=.72;girl.width=1640*GS;girl.height=1480*GS;const gc=girl.getContext('2d');
+const css=(el,H,x0,y0,s,z)=>{ // canvas pixels -> picture units -> template -> screen
+  const K=Vision.mul([z,0,0,0,z,0,0,0,1],Vision.mul(H,[1/(500*s),0,(x0-500)/500,0,1/(500*s),(y0-700)/500,0,0,1])),d=K[8],m=K.map(v=>v/d);
+  el.style.transform=`matrix3d(${[m[0],m[3],0,m[6],m[1],m[4],0,m[7],0,0,1,0,m[2],m[5],0,1].map(v=>v.toFixed(9)).join()})`};
+let mode=null,src=null,sw=0,sh=0,H=null,seen=0,vis=0,col=0,step=0,wantCol=true,wantOff=false,lastT=0,run=0,stillH=null,gray,small=mk(8,8),sx,lastVid=-1,misses=0;
+const view=$('view'),vc=view.getContext('2d');let fit=1;
+function layout(){if(!sw)return;const live=$('live'),w=live.clientWidth,h=live.clientHeight,k=mode==='photo'?Math.min(w/view.width,h/view.height):Math.max(w/view.width,h/view.height);fit=k;
+  if(mode==='photo'&&H){const z=view.width/small.width,c=Vision.app(H,0,-.1),a=Vision.app(H,-1,0),b=Vision.app(H,1,0),q=Math.min(4,Math.max(k,Math.min(w*.62,h*.36)/(Math.hypot(a[0]-b[0],a[1]-b[1])*z)));
+    $('stage').style.transform=`translate(${w/2-c[0]*z*q}px,${h*.44-c[1]*z*q}px) scale(${q})`;return}
+  $('stage').style.transform=`translate(${(w-view.width*k)/2}px,${(h-view.height*k)/2}px) scale(${k})`}
+addEventListener('resize',layout);
+function size(w,h,cap,work){sw=w;sh=h;const k=Math.min(1,cap/Math.max(w,h));view.width=Math.round(w*k);view.height=Math.round(h*k);const q=Math.min(1,work/Math.max(w,h));small=mk(Math.round(w*q),Math.round(h*q));sx=small.getContext('2d',{willReadFrequently:true});gray=new Float32Array(small.width*small.height);tracker.H=null;H=null;layout()}
+function grab(still){vc.drawImage(src,0,0,view.width,view.height);sx.drawImage(src,0,0,small.width,small.height);const w=small.width,h=small.height,d=sx.getImageData(0,0,w,h).data;
+  for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=d[j]*.3+d[j+1]*.59+d[j+2]*.11;tracker.setFrame(gray,w,h);
+  let g=null;if(!still){const a=$('aim').getBoundingClientRect(),v=view.getBoundingClientRect(),z=w/v.width,pw=a.width*z;const s=pw/(858/500);g=[s,0,(a.left+a.width/2-v.left)*z,0,s,(a.top-v.top)*z+.62*pw*1.16,0,0,1]}
+  const N=tracker.step(g,still);
+  if(N){if(H&&!still){let m=0;for(const[x,y]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const a=Vision.app(H,x,y),b=Vision.app(N,x,y);m=Math.max(m,Math.hypot(a[0]-b[0],a[1]-b[1]))}const f=Math.min(1,.3+m*.28);H=H.map((v,i)=>v+(N[i]-v)*f);tracker.H=N}else H=N;wood(d,w,h,H)}
+  return!!N}
+function frame(now){if(!mode)return;requestAnimationFrame(frame);const dt=Math.min(.1,(now-lastT)/1000);lastT=now;let on;
+  if(mode==='photo')on=!!H;else{if(src.readyState<2)return;if(src.videoWidth!==sw||src.videoHeight!==sh)size(src.videoWidth,src.videoHeight,1280,W);
+    if(src.currentTime!==lastVid){lastVid=src.currentTime;on=grab(false);frame.on=on}else on=frame.on}
+  if(on&&vis===0&&!seen){seen=now;start0=now}
+  vis=Math.max(0,Math.min(1,vis+(on?dt*5:-dt*4)));if(!on&&vis===0){seen=0;H=mode==='photo'?H:null}
+  const el=seen?(now-start0)/1000:0,amt=Math.min(1,Math.max(0,(el-.5)/1.4)),beat=Math.max(0,el-.5)*1000/BEAT;
+  col+=(((wantCol||wantOff)&&el>4?1:0)-col)*Math.min(1,dt*3);step+=((wantOff&&el>4.4?1:0)-step)*Math.min(1,dt*5);
+  $('aim').style.opacity=mode==='photo'||vis>0?0:.85;$('hint').style.opacity=vis>0||(mode==='photo'&&H)?0:1;
+  music(vis>.3&&el>.5,beat);
+  cover.style.opacity=girl.style.opacity=vis;if(!H||!vis)return;
+  const z=view.width/small.width;css(cover,H,0,0,.5,z);
+  const s=1+step*.4,fx=(490-500)/500,fy=(1240-700)/500;css(girl,Vision.mul(H,[s,0,fx*(1-s),0,s,fy*(1-s)+step*.06,0,0,1]),GX,GY,GS,z);
+  gc.setTransform(1,0,0,1,0,0);gc.clearRect(0,0,girl.width,girl.height);gc.setTransform(GS,0,0,GS,-GX*GS,-GY*GS);
+  if(step>.02){gc.globalAlpha=step*.35;gc.fillStyle='#1a0d08';gc.beginPath();gc.ellipse(560,1235,150,20,0,0,7);gc.fill();gc.globalAlpha=1}
+  Dancer.draw(gc,Dancer.pose(beat,amt),{color:col,ink:`rgb(${tone.map((v,i)=>Math.max(0,v*[.27,.23,.23][i]|0)).join()})`,k:13});
+  const lum=(tone[0]+tone[1]+tone[2])/3;girl.style.filter=col>.05?`brightness(${(1-col*(1-Math.min(1.05,Math.max(.6,.45+lum/300)))).toFixed(2)})`:'none'}
+let start0=0;
+// ---------- ukulele ----------
+let ax=null,out,next=0,wantSnd=true;const cache={};
+function audio(){if(ax){ax.resume();return}const C=window.AudioContext||window.webkitAudioContext;if(!C)return;ax=new C();out=ax.createGain();out.gain.value=0;out.connect(ax.destination);ax.resume()}
+const hz=m=>440*2**((m-69)/12);
+function pluck(m,t,v){let b=cache[m];if(!b){const r=ax.sampleRate,n=Math.round(r/hz(m)),L=Math.round(r*1.3);b=cache[m]=ax.createBuffer(1,L,r);const d=b.getChannelData(0),q=new Float32Array(n);let p=0;for(let i=0;i<n;i++){p=p*.45+(Math.random()*2-1)*.55;q[i]=p}
+  for(let i=0,k=0;i<L;i++){const j=(k+1)%n;d[i]=q[k]*(1-i/L);q[k]=(q[k]+q[j])*.4975;k=j}}
+  const s=ax.createBufferSource(),g=ax.createGain();s.buffer=b;g.gain.value=v;s.connect(g).connect(out);s.start(t)}
+function steel(a,m,t,d){const o=ax.createOscillator(),g=ax.createGain(),l=ax.createOscillator(),lg=ax.createGain();o.type='triangle';o.frequency.setValueAtTime(hz(a),t);o.frequency.exponentialRampToValueAtTime(hz(m),t+.16);l.frequency.value=5.5;lg.gain.value=hz(m)*.008;l.connect(lg).connect(o.frequency);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.13,t+.05);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(out);o.start(t);l.start(t);o.stop(t+d);l.stop(t+d)}
+const CH4=[[67,60,64,72],[69,62,66,72],[67,62,65,71],[67,60,64,72]],STR=[[0,.32,0],[1,.22,0],[1.5,.16,1],[2,.3,0],[3,.22,0],[3.5,.16,1]];
+const TUNE=[[0,74,76,1.5],[2,79,79,1],[3,76,76,1],[4,76,78,2],[6.5,74,74,.5],[7,72,72,1],[8,69,71,1.5],[10,74,74,1],[11,77,77,1],[12,74,76,2.6]];
+function music(on,beat){if(!ax)return;const T=ax.currentTime,play=on&&wantSnd;out.gain.setTargetAtTime(play?.8:0,T,.12);if(!play){next=0;return}
+  if(!next||next<beat-1)next=Math.ceil(beat*2)/2;while(next<beat+.4){const t=T+(next-beat)*BEAT/1000+.03,b=next%16,c=CH4[(b/4)|0],q=b%4;
+    for(const[p,v,up]of STR)if(p===q)(up?[...c].reverse():c).forEach((m,i)=>pluck(m,t+i*.014,v));for(const[p,a,m,d]of TUNE)if(p===b)steel(a-2,m,t,d*BEAT/1000+.25);next+=.5}}
+// ---------- getting a picture ----------
+const say=t=>{$('msg').textContent=t;$('msg').hidden=!t;$('lead').hidden=!!t},vid=$('vid');let url=null;
+function open(m){mode=m;$('home').hidden=true;$('live').hidden=false;$('hint').style.opacity=1;$('htext').textContent=m==='clip'?'Looking for the stick':'Fit the head of the stick in the outline';seen=vis=col=step=0;H=null;tracker.H=null;lastVid=-1;frame.on=false;lastT=performance.now();layout();requestAnimationFrame(frame)}
+function stop(){mode=null;sw=0;vid.pause();vid.srcObject?.getTracks().forEach(t=>t.stop());vid.srcObject=null;vid.removeAttribute('src');vid.loop=false;if(url)URL.revokeObjectURL(url);url=null;if(ax)out.gain.setTargetAtTime(0,ax.currentTime,.05);$('live').hidden=true;$('home').hidden=false;requestAnimationFrame(poster)}
+$('go').onclick=async()=>{audio();say('');$('go').disabled=true;try{
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});vid.srcObject=s;await vid.play();src=vid;open('camera')}
+  catch(e){say(e.name==='NotFoundError'?'No camera found. Pick a photo or clip of the stick instead.':'The camera is not available here. Open this page in Safari or Chrome, or use a photo or clip of the stick.')}$('go').disabled=false};
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;audio();say('');url=URL.createObjectURL(f);
+  try{if(f.type.startsWith('video')){vid.src=url;vid.loop=true;await vid.play();src=vid;open('clip')}
+  else{const i=new Image();i.src=url;await i.decode();src=i;mode='photo';size(i.naturalWidth,i.naturalHeight,1600,960);open('photo');if(!grab(true)){vc.drawImage(i,0,0,view.width,view.height);layout();$('htext').textContent='She is not in this photo. Try one closer up, with the whole head of the stick showing.'}else layout()}}
+  catch(_){stop();say('That file would not open. Try a different photo or clip.')}};
+$('back').onclick=stop;
+$('color').onclick=e=>{wantCol=!wantCol;e.currentTarget.setAttribute('aria-pressed',wantCol)};
+$('off').onclick=e=>{wantOff=!wantOff;e.currentTarget.setAttribute('aria-pressed',wantOff)};
+$('snd').onclick=e=>{wantSnd=!wantSnd;audio();e.currentTarget.setAttribute('aria-pressed',wantSnd)};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)ax?.suspend();else{if(mode)ax?.resume();if(mode&&mode!=='photo')vid.play().catch(()=>{})}});
+// ---------- the poster ----------
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function poster(now){if(mode)return;const p=$('poster'),r=Math.min(2,devicePixelRatio||1),w=p.clientWidth,h=p.clientHeight;if(w&&(p.width!==Math.round(w*r)||p.height!==Math.round(h*r))){p.width=Math.round(w*r);p.height=Math.round(h*r)}
+  const c=p.getContext('2d');c.setTransform(r,0,0,r,0,0);c.fillStyle='#e8375c';c.fillRect(0,0,w,h);
+  const k=Math.min(h/1750,w/1120),cx=w*.5,R=Math.min(w*.62,h*.52);c.fillStyle='#ffc63a';c.beginPath();c.arc(cx,h*.62,R,0,7);c.fill();
+  c.fillStyle='#ff8a3c';for(let i=0;i<5;i++){c.fillRect(cx-R,h*.72+i*h*.065,2*R,4+i*3)}
+  const leaf=(x,y,a,L)=>{c.save();c.translate(x,y);c.rotate(a);c.fillStyle='#0c4a3e';c.beginPath();c.moveTo(0,0);for(let i=0;i<=9;i++){const u=i/9;c.lineTo(L*u,-Math.sin(u*Math.PI*.95+.1)*L*.24);if(i<9)c.lineTo(L*(u+.035),-L*.03)}for(let i=9;i>=0;i--){const u=i/9;c.lineTo(L*u,Math.sin(u*Math.PI*.95+.1)*L*.24);if(i)c.lineTo(L*(u-.02),L*.03)}c.fill();c.restore()};
+  const s=calm?0:Math.sin(now/1300)*.04,L=Math.max(150,h*.36);for(const[a,q]of[[-1.2,1],[-.5,.95]])leaf(-10,h+8,a+s,L*q);for(const[a,q]of[[-1.95,1],[-2.65,.95]])leaf(w+10,h+8,a-s,L*q);
+  c.save();c.translate(cx,Math.min(h*.13,100));c.rotate(.05);c.scale(k,k);c.translate(-500,0);
+  c.fillStyle='#e9c79f';c.strokeStyle='#b98d61';c.lineWidth=10;c.beginPath();c.moveTo(180,70);c.lineTo(820,70);c.quadraticCurveTo(930,70,930,180);c.lineTo(930,1200);c.quadraticCurveTo(930,1310,820,1312);c.quadraticCurveTo(600,1325,600,1520);c.lineTo(600,5000);c.lineTo(405,5000);c.lineTo(405,1520);c.quadraticCurveTo(405,1325,180,1312);c.quadraticCurveTo(72,1310,72,1200);c.lineTo(72,180);c.quadraticCurveTo(72,70,180,70);c.fill();c.stroke();
+  Dancer.draw(c,calm?Dancer.pose(5.5,1):Dancer.pose(now/BEAT,1),{color:1,ink:'#33201a',k:13});c.restore();
+  if(!calm)requestAnimationFrame(poster)}
+requestAnimationFrame(poster);addEventListener('resize',()=>calm&&poster(0));
+}</script></body></html>
